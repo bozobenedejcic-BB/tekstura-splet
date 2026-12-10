@@ -1,10 +1,13 @@
 -- ════════════════════════════════════════════════════════════════════════════
--- JAVNI KATALOG ZA SPLETNO STRAN
--- Funkcija vrne samo družine in artikle z oznako »Objavi na spletni strani«
--- in samo javne podatke (brez nabavnih cen, popustov, zaloge, strank, dokumentov).
--- Javnost (anon) sme poklicati SAMO to funkcijo; tabele ostanejo zaprte (RLS).
+-- ZALOGA ORODIJ NA SPLETNI STRANI (vklop/izklop v aplikaciji: Zaloge → Zaloga na spletni strani)
+--   'ne'       → zaloga se na spletu ne prikaže (privzeto)
+--   'status'   → samo »Na zalogi« / »Po naročilu«
+--   'kolicina' → točna količina (npr. »5 kos«), pri 0 »Po naročilu«
+-- Na splet gre SAMO količina iz artikli.zaloga — nabavne cene in vrednost zaloge ne.
 -- Zaženi v Supabase → SQL Editor. Večkratni zagon je varen.
 -- ════════════════════════════════════════════════════════════════════════════
+
+alter table public.podjetje add column if not exists splet_zaloga text not null default 'ne';
 
 create or replace function public.splet_katalog()
 returns jsonb
@@ -13,6 +16,9 @@ stable
 security definer
 set search_path = public
 as $$
+  with nast as (
+    select coalesce((select splet_zaloga from public.podjetje limit 1), 'ne') as nacin
+  )
   select coalesce(jsonb_agg(x.j order by x.kategorija, x.koda), '[]'::jsonb)
   from (
     select d.kategorija, d.koda, jsonb_build_object(
@@ -31,7 +37,12 @@ as $$
                  'lastnosti', a.lastnosti,
                  'povprasevanje', a.splet_povprasevanje,
                  'cena_prikazana', a.splet_prikazi_ceno
-               ) order by (a.lastnosti->>'premer')::numeric nulls last, a.koda_dobavitelja), '[]'::jsonb)
+               ) || case (select nacin from nast)
+                      when 'kolicina' then jsonb_build_object('zaloga', greatest(floor(coalesce(nullif(a.zaloga::text, '')::numeric, 0)), 0))
+                      when 'status'   then jsonb_build_object('zaloga', coalesce(nullif(a.zaloga::text, '')::numeric, 0) > 0)
+                      else '{}'::jsonb
+                    end
+               order by (a.lastnosti->>'premer')::numeric nulls last, a.koda_dobavitelja), '[]'::jsonb)
         from public.artikli a
         where a.druzina_id = d.id and a.splet_objavi
       )
@@ -45,6 +56,7 @@ $$;
 revoke all on function public.splet_katalog() from public;
 grant execute on function public.splet_katalog() to anon, authenticated;
 
--- Preverjanje: izpiše šifre objavljenih družin in število izvedb (za PA144: 37)
-select e->>'koda' as druzina, jsonb_array_length(e->'izvedbe') as izvedb
-from jsonb_array_elements(public.splet_katalog()) e;
+-- Preverjanje: šifra, zaloga v bazi in kaj vidi splet
+select e->>'koda' as druzina, i->>'koda' as izvedba, i->'zaloga' as splet_zaloga
+from jsonb_array_elements(public.splet_katalog()) e, jsonb_array_elements(e->'izvedbe') i
+limit 20;
