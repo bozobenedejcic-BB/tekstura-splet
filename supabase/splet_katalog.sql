@@ -1,14 +1,37 @@
 -- ════════════════════════════════════════════════════════════════════════════
--- ZALOGA ORODIJ NA SPLETNI STRANI (vklop/izklop v aplikaciji: Zaloge → Zaloga na spletni strani)
---   'ne'       → zaloga se na spletu ne prikaže (privzeto)
---   'status'   → samo »Na zalogi« / »Po naročilu«
---   'kolicina' → točna količina (npr. »5 kos«), pri 0 »Po naročilu«
--- Na splet gre SAMO količina iz artikli.zaloga — nabavne cene in vrednost zaloge ne.
--- Zaženi v Supabase → SQL Editor. Večkratni zagon je varen.
+-- ORODJA: RAZDELKI NA SPLETU + PROTIŠABLONE (povpraševanje s prilogami)
+-- Zaženi enkrat v Supabase → SQL Editor. Večkratni zagon je varen.
 -- ════════════════════════════════════════════════════════════════════════════
 
-alter table public.podjetje add column if not exists splet_zaloga text not null default 'ne';
+-- 1) Razdelek na spletu pri družini: aluminij, pvc, jeklo, les, vpenjala, maziva (lahko več)
+alter table public.druzine add column if not exists splet_razdelki text[] not null default '{}';
 
+-- Začetna razvrstitev obstoječih družin po materialu / kategoriji (samo kjer razdelek še ni nastavljen)
+update public.druzine d set splet_razdelki = (
+  select coalesce(array_agg(distinct r), '{}') from (
+    select case
+      when m in ('Aluminij','Barvne kovine','Alucobond') then 'aluminij'
+      when m = 'PVC' then 'pvc' when m = 'Jeklo' then 'jeklo' when m = 'Les' then 'les' end as r
+    from unnest(coalesce(d.material, '{}')) m
+    union all select 'vpenjala' where d.kategorija = 'Vpenjala'
+  ) x where r is not null)
+where coalesce(array_length(d.splet_razdelki, 1), 0) = 0;
+
+-- 2) Povpraševanja: podrobnosti (npr. profil in stroj pri protišablonah) in priloge (risbe, fotografije)
+alter table public.povprasevanja add column if not exists podrobnosti jsonb;
+alter table public.povprasevanja add column if not exists priloge jsonb not null default '[]'::jsonb;
+
+-- 3) Zasebna shramba za priloge. Nalaga samo Edge funkcija, berejo samo zaposleni.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('povprasevanja', 'povprasevanja', false, 5242880)
+on conflict (id) do update set public = false;
+
+drop policy if exists "povprasevanja priloge zaposleni" on storage.objects;
+create policy "povprasevanja priloge zaposleni" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'povprasevanja' and public.je_zaposlen());
+
+-- 4) Katalog za splet: doda razdelke (zaloga ostane kot doslej)
 create or replace function public.splet_katalog()
 returns jsonb
 language sql
@@ -26,6 +49,7 @@ as $$
       'proizvajalec', d.proizvajalec,
       'koda', d.koda,
       'kategorija', d.kategorija,
+      'razdelki', coalesce(d.splet_razdelki, '{}'),
       'naziv', jsonb_build_object('sl', d.naziv_slo, 'en', d.naziv_eng, 'it', d.naziv_ita, 'hr', d.naziv_hrv),
       'opis',  jsonb_build_object('sl', d.opis_slo,  'en', d.opis_eng,  'it', d.opis_ita,  'hr', d.opis_hrv),
       'obdelava', d.obdelava, 'vpenjanje', d.vpenjanje, 'fiksiranje', d.fiksiranje, 'tip', d.tip,
@@ -56,7 +80,5 @@ $$;
 revoke all on function public.splet_katalog() from public;
 grant execute on function public.splet_katalog() to anon, authenticated;
 
--- Preverjanje: šifra, zaloga v bazi in kaj vidi splet
-select e->>'koda' as druzina, i->>'koda' as izvedba, i->'zaloga' as splet_zaloga
-from jsonb_array_elements(public.splet_katalog()) e, jsonb_array_elements(e->'izvedbe') i
-limit 20;
+-- Preverjanje
+select koda, kategorija, material, splet_razdelki from public.druzine order by koda;
