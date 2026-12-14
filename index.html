@@ -514,7 +514,7 @@ $('langs').innerHTML=['sl','en','it','hr'].map(l=>'<button type="button" data-l=
 $('acct').innerHTML=user?'<span>'+t('hello')+' <b>'+esc(user.co||user.email)+'</b></span><button type="button" id="logout">'+t('logout')+'</button>':'<button type="button" data-login>'+t('login')+'</button><button type="button" data-reg>'+t('register')+'</button>';
 const ids=['stroji','rabljeni','drazbe','orodja','deli','podjetje'],DD={0:['nvNew','subNew'],3:['nvTool','subTool']};$('nav').innerHTML=t('nav').map((x,i)=>DD[i]?'<span class="nvw" id="'+DD[i][0]+'" data-sub="'+DD[i][1]+'"><a href="#'+ids[i]+'">'+x+'</a><button type="button" class="nvt" aria-haspopup="true" aria-expanded="false" aria-controls="'+DD[i][1]+'" aria-label="'+x+': '+t('choose')+'">▾</button></span>':'<a href="#'+ids[i]+'">'+x+'</a>').join('');
 $('subNew').innerHTML='<a href="#stroji/fom">'+t('bFOM')+'<small>'+t('bFOMs')+'</small></a><a href="#stroji/iv">'+t('bIV')+'<small>'+t('bIVs')+'</small></a>';
-$('subTool').innerHTML=RAZ.map(k=>'<a href="#orodja/'+k+'">'+esc(t('rN')[k])+'<small>'+esc(t('rD')[k])+'</small></a>').join('')+'<a href="#orodja/pvc/protisablone">'+esc(t('psT'))+'<small>'+esc(t('psS'))+'</small></a>';
+$('subTool').innerHTML=RAZ.map(k=>'<a href="#orodja/'+k+'">'+esc(t('rN')[k])+'<small>'+esc(t('rD')[k])+'</small></a>').join('');
 $('stats').innerHTML=[P.length,U.length,Object.keys(TV).length].map((n,i)=>'<div><b>'+n+'</b>'+t('st')[i]+'</div>').join('');
 $('tiles').innerHTML=t('tiles').map((x,i)=>'<a href="#'+['rabljeni','drazbe','orodja','deli'][i]+'"><b>'+x[0]+'</b><span>'+x[1]+'</span></a>').join('');
 $('q').placeholder='Blitz, CNC, Extrusion…';$('tq').placeholder=t('code')+' / '+t('search').toLowerCase();
